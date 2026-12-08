@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ventilator Log Checker</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mut:#667085;--bd:#d9dde3;--ok:#0a7a3d;--okbg:#dcf5e5;--bad:#b42318;--badbg:#fde4e1;--warn:#92600a;--warnbg:#fdf0d5;--pri:#2457c5;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171c;--card:#1d2128;--tx:#e8eaed;--mut:#9aa3af;--bd:#343a44;--ok:#6ddc9a;--okbg:#17372a;--bad:#ff9b92;--badbg:#431e1b;--warn:#f3c773;--warnbg:#3f3016;--pri:#7aa2f7}}
+:root[data-theme="dark"]{--bg:#14171c;--card:#1d2128;--tx:#e8eaed;--mut:#9aa3af;--bd:#343a44;--ok:#6ddc9a;--okbg:#17372a;--bad:#ff9b92;--badbg:#431e1b;--warn:#f3c773;--warnbg:#3f3016;--pri:#7aa2f7}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 Arial,Helvetica,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 4px}
+h2{font-size:16px;margin:0 0 8px}
+p.sub{color:var(--mut);margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:14px}
+textarea{width:100%;height:110px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);padding:8px;font:12px/1.35 monospace}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+button,label.btn{background:var(--pri);color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit;font-weight:bold;cursor:pointer}
+button.sec,label.btn{background:transparent;color:var(--pri);border:1px solid var(--pri)}
+button.x{background:transparent;color:var(--bad);border:0;padding:2px 8px;font-size:18px}
+input[type=file]{display:none}
+.chk{display:flex;gap:6px;align-items:center;color:var(--mut);font-size:13px}
+input.t{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:6px;font:inherit}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{border:1px solid var(--bd);padding:7px 9px;text-align:center}
+th{background:var(--pri);color:#fff}
+td input{width:100%;min-width:110px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:4px;font:inherit;text-align:center}
+table.rt td{text-align:left;font-size:13px}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-weight:bold;font-size:13px}
+.p{background:var(--okbg);color:var(--ok)}.f{background:var(--badbg);color:var(--bad)}.w{background:var(--warnbg);color:var(--warn)}
+details{border-top:1px solid var(--bd);padding:8px 0}
+summary{cursor:pointer;font-weight:bold}
+ul{margin:6px 0 0;padding-left:18px}
+li{margin:2px 0}
+.mut{color:var(--mut);font-size:13px}
+#pa{display:none}
+#pa table{border-collapse:collapse;width:100%}
+#pa th,#pa td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top;color:#000;font-size:12px}
+#pa th{background:#eee}
+#pa .pill{background:none;padding:0}#pa .p{color:#0a7a3d}#pa .f{color:#b42318}
+@media print{main{display:none}#pa{display:block;color:#000;background:#fff;font:13px/1.4 Arial,Helvetica,sans-serif}body{background:#fff}}
+</style>
+</head>
+<body>
+<main>
+<h1>Ventilator Log Checker</h1>
+<p class="sub">Hamilton C1, T1, C2 and C3. Each check is added to your list, and the list is remembered.</p>
+<div class="row" style="margin:0 0 14px"><button id="t1">Log Checker</button><button class="sec" id="t2">Database</button></div>
+
+<div id="p1">
+<div class="card">
+<h2>1. Add logs</h2>
+<textarea id="in" placeholder="Paste one or more logs here (each with its Model / S/N header)…"></textarea>
+<div class="row">
+<button id="go">Check and add to list</button>
+<label class="btn" for="files">Choose files</label><input id="files" type="file" accept=".txt,.log,text/plain" multiple>
+</div>
+<div class="row"><label class="chk">Maintenance Engineer <input class="t" id="eng" placeholder="Type name"></label></div>
+<div class="row"><label class="chk"><input type="checkbox" id="o2" checked> Accept a failed O2 calibration entry</label></div>
+<p class="mut">The engineer name is typed by you (never read from the log) and can be edited in the list. Checking a unit that’s already on the list with the same session date replaces that row. A log with no header can’t be matched, so it’s added as “Unknown”; type its S/N into the list.</p>
+</div>
+
+<div class="card">
+<h2>2. Your list <span class="mut" id="cnt"></span></h2>
+<div id="tbl"></div>
+<div class="row" id="acts"></div>
+<p class="mut" id="msg"></p>
+</div>
+<div id="det"></div>
+</div>
+
+<div id="p2" style="display:none">
+<div class="card">
+<h2>Google Sheets connection</h2>
+<div class="row"><input class="t" id="curl" style="flex:1;min-width:200px" placeholder="Web app link from Google Apps Script"></div>
+<div class="row"><input class="t" id="ckey" placeholder="Password (only if you set one)"><button id="csave">Save connection</button></div>
+</div>
+<div class="card">
+<h2>Saved records <span class="mut" id="dcnt"></span></h2>
+<div class="row" style="margin:0 0 10px"><input class="t" id="q" style="flex:1;min-width:200px" placeholder="Search serial number, model or date (e.g. 27905, C1, 24/11/2026)"><button class="sec" id="dref">Refresh</button></div>
+<div id="dtbl"></div>
+<p class="mut" id="dmsg"></p>
+</div>
+<div id="dbrep"></div>
+</div>
+</main>
+<div id="pa"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script>
+const A=(n,re)=>({n,re});
+const common1=[A("Alarm system tests",/^Alarm system tests/),A("Sys tubing tightness test",/^Sys tubing tightness/),A("Air entry test",/^Air entry test/)];
+const prox=[A("Proximal flow test",/^Proximal flow test/),A("Proximal pressure test",/^Proximal pressure test/),A("Proximal rinse flow test",/^Proximal rinse flow test/)];
+const tail=[A("Blower pressure test",/^Blower pressure test/),A("Blower flow test",/^Blower flow test/),A("Autozero vent test",/^Autozero vent test/),A("Autozero airway test",/^Autozero airway test/),A("Binary valve tests",/^Binary valve tests/),A("User interface component test",/^User interface component test/)];
+const alarm=[A("Alarm Mon. stop watchdog test",/^Alarm Mon\. stop watchdog/),A("Alarm Mon. fan error test",/^Alarm Mon\. fan error/),A("Alarm Mon. LEDs & buzzer test",/^Alarm Mon\. LEDs/),A("Alarm Mon. ambient mode test",/^Alarm Mon\. ambient mode/),A("Alarm Mon. alarm silence (audio pause) test",/^Alarm Mon\. (alarm silence|audio pause)/),A("Alarm Mon. alarm LED test",/^Alarm Mon\. alarm LED/),A("Alarm system red lamp test",/^Alarm system red lamp/),A("Alarm system yellow lamp test",/^Alarm system yellow lamp/),A("Alarm system speaker test",/^Alarm system speaker/)];
+const cal=[A("Adult flow sensor calibration",/^Adult Flow sensor calib/),A("O2 calibration",/^O2 calibration/),A("O2 offset calibration",/^O2 offset calib/),A("Adult Exp offset calibration",/^Adult Exp offset calib/),A("Adult Exp gain calibration",/^Adult Exp gain calib/),A("Pvent_control gain calibration",/^Pvent_control gain calib/),A("Paw gain calibration",/^Paw gain calib/),A("Pvent_monitor gain calibration",/^Pvent_monitor gain calib/)];
+const LISTS={
+ C1T1:[...common1,A("Obstruction valve test",/^Obstruction valve test/),A("Rinse tank test",/^Rinse tank test/),...prox,A("Nebulizer valve test",/^Nebulizer valve test/),A("O2 input tightness test",/^O2 input tightness/),A("O2 input flow test",/^O2 input flow/),A("Adult Exhalation pressure test",/^Adult Exhalation pressure/),A("Adult Pexp test",/^Adult Pexp test/),...tail,A("On Service software",/^On Service software/),A("Off Service software",/^Off Service software/),...alarm,...cal],
+ C2C3:[...common1,...prox,A("Ambient tests",/^Ambient tests/),A("Nebulizer valve test",/^Nebulizer valve test/),A("O2 input tightness test",/^O2 input tightness/),A("O2 input flow test",/^O2 input flow/),A("Inspiration pressure test",/^Inspiration pressure/),A("Inspiration flow test",/^Inspiration flow/),A("Inspiration tightness test",/^Inspiration tightness/),A("Adult Exhalation pressure test",/^Adult Exhalation pressure/),...tail,...alarm,...cal,A("Insp valve offset calibration",/^Insp valve offset calib/),A("Insp valve gain calibration",/^Insp valve gain calib/)]
+};
+const UNK="Unknown";
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const $=id=>document.getElementById(id);
+const dmy=iso=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);return m?`${m[3]}/${m[2]}/${m[1]}`:iso;};
+const tsm=t=>Date.parse(t.replace(" ","T")+"Z");
+const dur=ms=>{let s=Math.round(ms/1000);const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);s%=60;return[d&&d+"d",h&&h+"h",m&&m+"m",(s||!(d||h||m))&&s+"s"].filter(Boolean).join(" ");};
+const fmt=t=>t?dmy(t.slice(0,10))+" "+t.slice(11):"";
+const recTxt=a=>dur(a.rec)+(a.clk?" (clock changed in between, time may be inaccurate)":"");
+const say=t=>{$("msg").textContent=t;$("dmsg").textContent=t;};
+let list=[],db=[],cur=null,cfg={url:"",key:""},confirmClear=false;
+
+/* ---------- Parsing and judging (same rules as before) ---------- */
+function analyze(text){
+ const m=/Model:\s*HAMILTON-(\w+)/i.exec(text),sn=/S\/N:\s*(\S+)/i.exec(text),ex=/Export timestamp:\s*(\d{4}-\d{2}-\d{2})/i.exec(text),ext=/Export timestamp:\s*(\S+)/i.exec(text);
+ const lines=[];
+ for(const l of text.split(/\r?\n/)){const x=/^\s*(\d+)\|(\d{4}-\d{2}-\d{2}) ([\d:]+)\|([^|]*)\|(.*)$/.exec(l);if(x)lines.push({i:+x[1],d:x[2],ts:x[2]+" "+x[3],cat:x[4].trim(),msg:x[5].trim()});}
+ if(!lines.length)return null;
+ lines.sort((a,b)=>a.i-b.i); /* index 0 = newest */
+ const sd=ex?ex[1]:lines[0].d; /* session date = header date */
+ const ses=lines.filter(l=>l.d===sd),oth=lines.filter(l=>l.d!==sd);
+ const clk=lines.filter(l=>/^Date\/time changed/.test(l.msg)).map(l=>l.i);
+ const model=m?m[1].toUpperCase():null;
+ const hasInsp=ses.some(l=>/^Inspiration pressure/.test(l.msg));
+ const ln=(model?/^(C2|C3)$/.test(model):hasInsp)?"C2C3":"C1T1";
+ const acc=$("o2").checked,tests=[];
+ for(const it of LISTS[ln]){
+  const at=ses.filter(l=>it.re.test(l.msg)).reverse().map(l=>({i:l.i,ts:l.ts,res:/FAILED/i.test(l.msg)?"Failed":"Passed"}));
+  at.forEach((a,k)=>{if(a.res!=="Failed")return;const p=at.slice(k+1).find(x=>x.res==="Passed");if(p){a.rec=Math.max(0,tsm(p.ts)-tsm(a.ts));a.clk=clk.some(c=>c<a.i&&c>p.i);}});
+  const fails=at.filter(a=>a.res==="Failed"),last=at[at.length-1];
+  let st="PASSED",why="";
+  if(!at.length){st="MISSING";why=`No entry for this test on the session date (${dmy(sd)})`+(oth.some(l=>it.re.test(l.msg))?"; entries exist only on other dates":"")+".";}
+  else if(it.n==="O2 calibration"){
+   const succ=at.some(a=>a.res==="Passed");
+   if(fails.length){
+    if(acc)why=`${fails.length} failed attempt${fails.length>1?"s":""} (accepted by the O2 setting)`+(last.res==="Failed"?succ?"; last attempt FAILED after an earlier pass":"; no successful attempt":"")+".";
+    else{st="FAILED";why=succ?"A failed O2 calibration entry exists (not accepted by the O2 setting).":"No successful O2 calibration.";}
+   }
+  }
+  else if(last.res==="Failed"){st="FAILED";why=`Latest attempt failed at ${fmt(last.ts)} and no pass came after it.`;}
+  else if(fails.length)why=`Failed ${fails.length}×, then passed (${recTxt(fails[0])} after the first failure).`;
+  tests.push({n:it.n,st,why,attempts:at});
+ }
+ const bad=tests.filter(t=>t.st!=="PASSED");
+ const other=oth.filter(l=>(l.cat==="Test"&&!/^Temperature/.test(l.msg))||l.cat==="Calibration"||/Service software/.test(l.msg)).map(l=>({ts:l.ts,cat:l.cat,msg:l.msg}));
+ return{sn:sn?sn[1]:UNK,date:sd,exp:ext?ext[1]:"",noHdr:!ex,model:model||UNK,list:ln,engineer:"",pass:!bad.length,okc:tests.length-bad.length,total:tests.length,tests,other,saved:false};
+}
+
+function addResults(chunks){
+ let n=0;const eng=$("eng").value.trim();
+ for(const c of chunks)for(const part of c.text.split(/(?=^-{5,}\r?\nModel:)/m)){
+  const r=analyze(part);if(!r)continue;n++;r.engineer=eng;
+  const i=r.sn!==UNK?list.findIndex(x=>x.sn===r.sn&&x.date===r.date):-1;
+  if(i>=0){if(!r.engineer)r.engineer=list[i].engineer;list[i]=r;}else list.push(r);
+ }
+ say(n?`Added ${n} log${n>1?"s":""} to the list.`:"No log lines found. Lines should look like 12|2026-12-03 10:56:43|Test|…");
+ save();render();
+}
+
+/* ---------- Report pieces ---------- */
+const pill=s=>`<span class="pill ${s==="PASSED"?"p":"f"}">${s}</span>`;
+const attTxt=t=>t.attempts.map(a=>`${a.res.toUpperCase()} ${fmt(a.ts)}${a.rec!=null?` (${recTxt(a)} to next pass)`:""}`).join("<br>");
+const testTable=r=>`<div class="scroll"><table class="rt"><tr><th>Test</th><th>Result</th><th>Attempts</th><th>Reason / note</th></tr>${r.tests.map(t=>`<tr><td>${esc(t.n)}</td><td>${pill(t.st)}</td><td>${attTxt(t)}</td><td>${esc(t.why)}</td></tr>`).join("")}</table></div>`;
+const head=r=>`<p><b>S/N</b> ${esc(r.sn)} · <b>Model</b> ${esc(r.model)} · <b>Session date</b> ${esc(dmy(r.date))} · <b>Maintenance engineer</b> ${esc(r.engineer||"—")}</p><p><b>Result</b> ${pill(r.pass?"PASSED":"FAILED")} ${r.okc}/${r.total} tests OK</p>`;
+const repHtml=r=>`<h1>Ventilator service report</h1>${head(r)}${testTable(r)}`+(r.other&&r.other.length?`<p>${r.other.length} entries from other dates are not part of this report (see the “Other dates” sheet in the Excel report).</p>`:"");
+const attRows=(r,id)=>{const o=[];for(const t of r.tests){if(!t.attempts.length)o.push([id,r.sn,r.model,r.date,t.n,"","","MISSING",t.why]);else t.attempts.forEach((a,k)=>o.push([id,r.sn,r.model,r.date,t.n,String(k+1),fmt(a.ts),a.res,a.res==="Failed"?(a.rec!=null?"Passed "+recTxt(a)+" later":"No later pass"):""]));}return o;};
+const printRep=r=>{$("pa").innerHTML=repHtml(r);window.print();};
+
+/* ---------- Excel ---------- */
+const lib=()=>{if(typeof ExcelJS==="undefined")throw new Error("Excel library didn’t load. Check the internet connection.");};
+const G="FFDCF5E5",R="FFFDE4E1",fill=(c,a)=>{c.fill={type:"pattern",pattern:"solid",fgColor:{argb:a}};};
+const hdr=row=>{row.font={bold:true,color:{argb:"FFFFFFFF"}};row.eachCell(c=>fill(c,"FF2457C5"));};
+const colour=(c,good)=>{fill(c,good?G:R);c.font={bold:true,color:{argb:good?"FF0A7A3D":"FFB42318"}};};
+async function buildXlsx(r){
+ lib();const wb=new ExcelJS.Workbook();
+ const s1=wb.addWorksheet("Summary");
+ [["Serial number",r.sn],["Model",r.model],["Session date",dmy(r.date)],["Export timestamp",r.exp||""],["Maintenance engineer",r.engineer||""],["Result",r.pass?"Passed":"Failed"],["Tests OK",`${r.okc}/${r.total}`]].forEach(x=>{const w=s1.addRow(x);w.getCell(1).font={bold:true};});
+ colour(s1.getCell("B6"),r.pass);s1.addRow([]);hdr(s1.addRow(["Test","Result","Reason / note"]));
+ r.tests.forEach(t=>{const w=s1.addRow([t.n,t.st,t.why]);colour(w.getCell(2),t.st==="PASSED");});
+ [44,16,95].forEach((w,i)=>s1.getColumn(i+1).width=w);
+ const s2=wb.addWorksheet("Attempts");hdr(s2.addRow(["Test","Attempt","Date and time","Result","Time to next pass"]));
+ r.tests.forEach(t=>{
+  if(!t.attempts.length){colour(s2.addRow([t.n,"","","MISSING",t.why]).getCell(4),false);return;}
+  t.attempts.forEach((a,k)=>colour(s2.addRow([t.n,k+1,fmt(a.ts),a.res.toUpperCase(),a.res==="Failed"?(a.rec!=null?recTxt(a):"No later pass"):""]).getCell(4),a.res==="Passed"));
+ });
+ [44,9,22,12,60].forEach((w,i)=>s2.getColumn(i+1).width=w);
+ if(r.other&&r.other.length){
+  const s3=wb.addWorksheet("Other dates");s3.addRow(["Entries from dates other than the session date. Not part of the main result."]).font={italic:true};
+  hdr(s3.addRow(["Date and time","Type","Entry"]));r.other.forEach(o=>s3.addRow([fmt(o.ts),o.cat,o.msg]));
+  [22,14,80].forEach((w,i)=>s3.getColumn(i+1).width=w);
+ }
+ return wb.xlsx.writeBuffer();
+}
+async function buildList(){
+ lib();const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet("Log review");
+ hdr(ws.addRow(["SN","Model","Date","Maintenance engineer","Passed or not"]));
+ list.forEach(r=>colour(ws.addRow([r.sn,r.model,dmy(r.date),r.engineer||"",r.pass?"Passed":"Failed"]).getCell(5),r.pass));
+ [16,10,14,26,16].forEach((w,i)=>ws.getColumn(i+1).width=w);
+ return wb.xlsx.writeBuffer();
+}
+function dl(buf,name){const u=URL.createObjectURL(new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);}
+async function xl(r){try{dl(await buildXlsx(r),`ventilator_${r.sn}_${r.date}.xlsx`);say("Excel report saved.");}catch(e){say(e.message||"Export didn’t complete.");}}
+async function exportList(){try{dl(await buildList(),"ventilator_log_review.xlsx");say("Excel file saved.");}catch(e){say(e.message||"Export didn’t complete.");}}
+async function copyTable(){
+ const t="SN\tModel\tDate\tMaintenance engineer\tPassed or not\n"+list.map(r=>[r.sn,r.model,dmy(r.date),r.engineer||"",r.pass?"Passed":"Failed"].join("\t")).join("\n");
+ try{await navigator.clipboard.writeText(t);say("Copied. Paste into Excel.");}
+ catch(e){const ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand("copy");}catch(_){}ta.remove();say(ok?"Copied. Paste into Excel.":"Copy was blocked on this device.");}
+}
+
+/* ---------- Log Checker page ---------- */
+function render(){
+ $("cnt").textContent=list.length?`(${list.length})`:"";
+ if(!list.length){$("tbl").innerHTML='<p class="mut">Nothing yet. Add a log above.</p>';$("acts").innerHTML="";$("det").innerHTML="";return;}
+ let h='<div class="scroll"><table><tr><th>Serial Number</th><th>Model</th><th>Date</th><th>Maintenance engineer</th><th>Result</th><th></th></tr>';
+ list.forEach((r,i)=>{
+  const sn=r.sn===UNK||r.edited?`<input data-i="${i}" value="${r.sn===UNK?"":esc(r.sn)}" placeholder="Type S/N">`:esc(r.sn);
+  h+=`<tr><td>${sn}</td><td>${esc(r.model)}</td><td>${esc(dmy(r.date))}</td><td><input data-e="${i}" value="${esc(r.engineer||"")}" placeholder="Type name" ${r.saved?"disabled":""}></td><td><span class="pill ${r.pass?"p":"f"}">${r.pass?"Passed":"Failed"}</span>${r.saved?' <span class="mut">saved</span>':""}</td><td><button class="x" data-rm="${i}" title="Remove">×</button></td></tr>`;
+ });
+ $("tbl").innerHTML=h+"</table></div>";
+ $("acts").innerHTML=`<button id="xl">Export to Excel</button><button class="sec" id="cp">Copy for Excel</button><button class="sec" id="sv">Save to database</button><button class="sec" id="clr">${confirmClear?"Tap again to clear all":"Clear list"}</button>`;
+ $("tbl").querySelectorAll("input[data-i]").forEach(el=>el.onchange=()=>{const r=list[+el.dataset.i];r.sn=el.value.trim()||UNK;r.edited=r.sn===UNK;save();render();});
+ $("tbl").querySelectorAll("input[data-e]").forEach(el=>el.onchange=()=>{list[+el.dataset.e].engineer=el.value.trim();save();render();});
+ $("tbl").querySelectorAll("[data-rm]").forEach(el=>el.onclick=()=>{list.splice(+el.dataset.rm,1);save();render();});
+ $("xl").onclick=exportList;$("cp").onclick=copyTable;$("sv").onclick=saveDb;
+ $("clr").onclick=()=>{if(!confirmClear){confirmClear=true;render();setTimeout(()=>{confirmClear=false;if(list.length)render();},4000);return;}confirmClear=false;list=[];save();render();};
+ let d="";
+ list.forEach((r,i)=>{
+  const bad=r.tests.filter(t=>t.st!=="PASSED"),notes=r.tests.filter(t=>t.st==="PASSED"&&t.why);
+  d+=`<div class="card"><b>S/N ${esc(r.sn)}</b> <span class="mut">${esc(r.model)} · ${r.list==="C1T1"?"C1/T1 list":"C2/C3 list"} · ${esc(dmy(r.date))} · Engineer: ${esc(r.engineer||"—")}</span> <span class="pill ${r.pass?"p":"f"}">${r.okc}/${r.total} OK</span>`;
+  if(r.noHdr)d+=`<p class="mut"><span class="pill w">Note</span> No header date in this log, so the newest entry’s date was used.</p>`;
+  if(bad.length)d+="<ul>"+bad.map(t=>`<li><span class="pill f">${t.st}</span> ${esc(t.n)}: ${esc(t.why)}</li>`).join("")+"</ul>";
+  if(notes.length)d+="<ul>"+notes.map(t=>`<li><span class="pill w">Note</span> ${esc(t.n)}: ${esc(t.why)}</li>`).join("")+"</ul>";
+  if(!bad.length&&!notes.length)d+='<p class="mut">Every checklist item is present and passed.</p>';
+  if(r.other.length)d+=`<p class="mut">${r.other.length} entries from other dates are kept out of this result (see “Other dates” in the Excel report).</p>`;
+  d+=`<details><summary>All tests and attempts</summary>${testTable(r)}</details><div class="row"><button data-xl="${i}">Excel report</button><button class="sec" data-pr="${i}">Print / PDF</button></div></div>`;
+ });
+ $("det").innerHTML=d;
+}
+$("det").onclick=e=>{const b=e.target.closest("[data-xl],[data-pr]");if(!b)return;if(b.dataset.xl!=null)xl(list[+b.dataset.xl]);else printRep(list[+b.dataset.pr]);};
+function save(){try{localStorage.setItem("ventlist2",JSON.stringify(list));}catch(e){}}
+
+/* ---------- Database page (Google Sheets) ---------- */
+function tab(n){$("p1").style.display=n===1?"":"none";$("p2").style.display=n===2?"":"none";$("t1").className=n===1?"":"sec";$("t2").className=n===2?"":"sec";if(n===2&&cfg.url&&!db.length)loadDb();}
+const post=body=>fetch(cfg.url,{method:"POST",body:JSON.stringify({key:cfg.key,...body})}).then(r=>r.json());
+async function saveDb(){
+ if(!cfg.url){say("Add the Google Sheets link on the Database tab first.");tab(2);return;}
+ const todo=list.filter(r=>!r.saved);
+ if(!todo.length){say("Nothing new to save.");return;}
+ if(todo.some(r=>r.sn===UNK)){say("Type the S/N for every “Unknown” row first.");return;}
+ const ids=new Map(),stamp=new Date().toISOString().slice(0,19).replace("T"," ");
+ const sessions=todo.map(r=>{const id=r.sn+"_"+(r.exp||r.date),o={...r,id,savedAt:stamp};delete o.other;delete o.saved;delete o.edited;ids.set(id,r);
+  return{id,sn:r.sn,model:r.model,date:r.date,engineer:r.engineer||"",result:r.pass?"Passed":"Failed",ok:String(r.okc),total:String(r.total),saved:stamp,json:JSON.stringify(o),attempts:attRows(r,id)};});
+ say("Saving…");
+ try{
+  const j=await post({sessions});if(j.error)throw new Error(j.error);
+  [...(j.added||[]),...(j.skipped||[])].forEach(id=>{if(ids.has(id))ids.get(id).saved=true;});
+  save();render();db=[];
+  say(`Saved ${(j.added||[]).length} new, ${(j.skipped||[]).length} already in the database.`+(todo.some(r=>!r.engineer)?" Some have no engineer name.":""));
+ }catch(e){say("Couldn’t save to Google Sheets: "+(e.message||e));}
+}
+async function loadDb(){
+ if(!cfg.url){$("dmsg").textContent="Paste your Google Sheets link above first.";return;}
+ $("dmsg").textContent="Loading…";
+ try{
+  const u=cfg.url+(cfg.key?(cfg.url.includes("?")?"&":"?")+"key="+encodeURIComponent(cfg.key):"");
+  const j=await(await fetch(u)).json();if(j.error)throw new Error(j.error);
+  db=j.rows.map(x=>{try{return JSON.parse(x.json);}catch(e){return null;}}).filter(Boolean).sort((a,b)=>(b.date+(b.savedAt||"")).localeCompare(a.date+(a.savedAt||"")));
+  $("dmsg").textContent=`${db.length} record${db.length===1?"":"s"} loaded.`;renderDb();
+ }catch(e){$("dmsg").textContent="Couldn’t load: "+(e.message||e);}
+}
+const matches=(r,q)=>{const s=[r.sn,r.model,r.date,dmy(r.date),r.engineer||""].join(" ").toLowerCase();return q.toLowerCase().split(/\s+/).filter(Boolean).every(w=>s.includes(w));};
+function renderDb(){
+ const q=$("q").value,rows=db.map((r,i)=>[r,i]).filter(([r])=>matches(r,q));
+ $("dcnt").textContent=db.length?`(${rows.length} of ${db.length})`:"";
+ if(!rows.length){$("dtbl").innerHTML=`<p class="mut">${db.length?"No records match.":"No records loaded."}</p>`;return;}
+ $("dtbl").innerHTML='<div class="scroll"><table><tr><th>Serial Number</th><th>Model</th><th>Date</th><th>Engineer</th><th>Result</th><th></th></tr>'+rows.map(([r,i])=>`<tr><td>${esc(r.sn)}</td><td>${esc(r.model)}</td><td>${esc(dmy(r.date))}</td><td>${esc(r.engineer||"")}</td><td><span class="pill ${r.pass?"p":"f"}">${r.pass?"Passed":"Failed"}</span></td><td><button class="sec" data-o="${i}">Open</button></td></tr>`).join("")+"</table></div>";
+}
+$("dtbl").onclick=e=>{const b=e.target.closest("[data-o]");if(!b)return;cur=db[+b.dataset.o];
+ $("dbrep").innerHTML=`<div class="card"><h2>Report</h2>${head(cur)}${testTable(cur)}<div class="row"><button id="dx">Excel report</button><button class="sec" id="dp">Print / PDF</button></div></div>`;
+ $("dx").onclick=()=>xl(cur);$("dp").onclick=()=>printRep(cur);$("dbrep").scrollIntoView();};
+$("q").oninput=renderDb;$("dref").onclick=loadDb;
+$("csave").onclick=()=>{cfg={url:$("curl").value.trim(),key:$("ckey").value.trim()};try{localStorage.setItem("ventcfg",JSON.stringify(cfg));}catch(e){}db=[];$("dmsg").textContent="Connection saved.";loadDb();};
+$("t1").onclick=()=>tab(1);$("t2").onclick=()=>tab(2);
+
+/* ---------- Start ---------- */
+async function init(){
+ try{const j=localStorage.getItem("ventlist2");if(j)list=JSON.parse(j);}catch(e){}
+ try{const c=localStorage.getItem("ventcfg");if(c)cfg=JSON.parse(c);}catch(e){}
+ $("curl").value=cfg.url;$("ckey").value=cfg.key;
+ render();
+}
+$("go").onclick=()=>{const t=$("in").value;if(t.trim()){addResults([{text:t}]);$("in").value="";}};
+$("files").onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;const ch=[];for(const f of fs)ch.push({text:await f.text()});addResults(ch);e.target.value="";};
+init();
+</script>
+</body>
+</html>
