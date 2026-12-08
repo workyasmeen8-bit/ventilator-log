@@ -229,7 +229,7 @@ function render(){
  let d="";
  list.forEach((r,i)=>{
   const bad=r.tests.filter(t=>t.st!=="PASSED"),notes=r.tests.filter(t=>t.st==="PASSED"&&t.why);
-  d+=`<div class="card"><b>S/N ${esc(r.sn)}</b> <span class="mut">${esc(r.model)} ·  ${esc(dmy(r.date))} · Engineer: ${esc(r.engineer||"—")}</span> <span class="pill ${r.pass?"p":"f"}">${r.okc}/${r.total} OK</span>`;
+  d+=`<div class="card"><b>S/N ${esc(r.sn)}</b> <span class="mut">${esc(r.model)} · ${esc(dmy(r.date))} · Engineer: ${esc(r.engineer||"—")}</span> <span class="pill ${r.pass?"p":"f"}">${r.okc}/${r.total} OK</span>`;
   if(r.noHdr)d+=`<p class="mut"><span class="pill w">Note</span> No header date in this log, so the newest entry’s date was used.</p>`;
   if(bad.length)d+="<ul>"+bad.map(t=>`<li><span class="pill f">${t.st}</span> ${esc(t.n)}: ${esc(t.why)}</li>`).join("")+"</ul>";
   if(notes.length)d+="<ul>"+notes.map(t=>`<li><span class="pill w">Note</span> ${esc(t.n)}: ${esc(t.why)}</li>`).join("")+"</ul>";
