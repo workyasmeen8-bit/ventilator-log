@@ -131,20 +131,21 @@ function analyze(text){
   const at=ses.filter(l=>it.re.test(l.msg)).reverse().map(l=>({i:l.i,ts:l.ts,res:/FAILED/i.test(l.msg)?"Failed":"Passed"}));
   at.forEach((a,k)=>{if(a.res!=="Failed")return;const p=at.slice(k+1).find(x=>x.res==="Passed");if(p){a.rec=Math.max(0,tsm(p.ts)-tsm(a.ts));a.clk=clk.some(c=>c<a.i&&c>p.i);}});
   const fails=at.filter(a=>a.res==="Failed"),last=at[at.length-1];
-  let st="PASSED",why="";
+  let st="PASSED",why="",accd=false;
   if(!at.length){st="MISSING";why=`No entry for this test on the session date (${dmy(sd)})`+(oth.some(l=>it.re.test(l.msg))?"; entries exist only on other dates":"")+".";}
   else if(it.n==="O2 calibration"){
    const succ=at.some(a=>a.res==="Passed");
    if(fails.length){
-    if(acc)why=`${fails.length} failed attempt${fails.length>1?"s":""} (accepted by the O2 setting)`+(last.res==="Failed"?succ?"; last attempt FAILED after an earlier pass":"; no successful attempt":"")+".";
-    else{st="FAILED";why=succ?"A failed O2 calibration entry exists (not accepted by the O2 setting).":"No successful O2 calibration.";}
+    st="FAILED";
+    if(acc){accd=true;why=`Accepted by the O2 setting, so the final result is not affected. ${fails.length} failed attempt${fails.length>1?"s":""}`+(last.res==="Failed"?succ?"; last attempt FAILED after an earlier pass":"; no successful attempt":"; last attempt passed")+".";}
+    else why=succ?"A failed O2 calibration entry exists (not accepted by the O2 setting).":"No successful O2 calibration.";
    }
   }
   else if(last.res==="Failed"){st="FAILED";why=`Latest attempt failed at ${fmt(last.ts)} and no pass came after it.`;}
   else if(fails.length)why=`Failed ${fails.length}×, then passed (${recTxt(fails[0])} after the first failure).`;
-  tests.push({n:it.n,st,why,attempts:at});
+  tests.push({n:it.n,st,why,attempts:at,acc:accd});
  }
- const bad=tests.filter(t=>t.st!=="PASSED");
+ const bad=tests.filter(t=>t.st!=="PASSED"&&!t.acc); /* accepted failures are shown as FAILED but do not change the result */
  const other=oth.filter(l=>(l.cat==="Test"&&!/^Temperature/.test(l.msg))||l.cat==="Calibration"||/Service software/.test(l.msg)).map(l=>({ts:l.ts,cat:l.cat,msg:l.msg}));
  return{sn:sn?sn[1]:UNK,date:sd,exp:ext?ext[1]:"",noHdr:!ex,model:model||UNK,list:ln,engineer:"",pass:!bad.length,okc:tests.length-bad.length,total:tests.length,tests,other,saved:false};
 }
