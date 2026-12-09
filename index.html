@@ -163,10 +163,15 @@ function addResults(chunks){
 /* ---------- Report pieces ---------- */
 const pill=s=>`<span class="pill ${s==="PASSED"?"p":"f"}">${s}</span>`;
 const attTxt=t=>t.attempts.map(a=>`${a.res.toUpperCase()} ${fmt(a.ts)}${a.rec!=null?` (${recTxt(a)} to next pass)`:""}`).join("<br>");
-const testTable=r=>`<div class="scroll"><table class="rt"><tr><th>Test</th><th>Result</th><th>Attempts</th><th>Reason / note</th></tr>${r.tests.map(t=>`<tr><td>${esc(t.n)}</td><td>${pill(t.st)}</td><td>${attTxt(t)}</td><td>${esc(t.why)}</td></tr>`).join("")}</table></div>`;
+const testTable=r=>`<div class="scroll"><table class="rt"><tr><th>Test</th><th>Result</th><th>Attempts</th><th>Reason / note</th></tr>${byTime(r).map(t=>`<tr><td>${esc(t.n)}</td><td>${pill(t.st)}</td><td>${attTxt(t)}</td><td>${esc(t.why)}</td></tr>`).join("")}</table></div>`;
 const head=r=>`<p><b>S/N</b> ${esc(r.sn)} · <b>Model</b> ${esc(r.model)} · <b>Session date</b> ${esc(dmy(r.date))} · <b>Maintenance engineer</b> ${esc(r.engineer||"—")}</p><p><b>Result</b> ${pill(r.pass?"PASSED":"FAILED")} ${r.okc}/${r.total} tests OK</p>`;
 const repHtml=r=>`<h1>Ventilator service report</h1>${head(r)}${testTable(r)}`+(r.other&&r.other.length?`<p>${r.other.length} entries from other dates are not part of this report (see the “Other dates” sheet in the Excel report).</p>`:"");
-const attRows=(r,id)=>{const o=[];for(const t of r.tests){if(!t.attempts.length)o.push([id,r.sn,r.model,r.date,t.n,"","","MISSING",t.why]);else t.attempts.forEach((a,k)=>o.push([id,r.sn,r.model,r.date,t.n,String(k+1),fmt(a.ts),a.res,a.res==="Failed"?(a.rec!=null?"Passed "+recTxt(a)+" later":"No later pass"):""]));}return o;};
+const lastA=t=>t.attempts[t.attempts.length-1];
+const before=(x,y)=>x.ts<y.ts?-1:x.ts>y.ts?1:y.i-x.i; /* by time; same second: higher index = older = first */
+const byTime=r=>[...r.tests].sort((p,q)=>{const a=lastA(p),b=lastA(q);return a&&b?before(a,b):a?-1:b?1:0;}); /* missing tests last */
+const flat=r=>{const o=[];r.tests.forEach(t=>t.attempts.forEach((a,k)=>o.push({t,a,k})));return o.sort((x,y)=>before(x.a,y.a));};
+const attNote=a=>a.res==="Failed"?(a.rec!=null?recTxt(a):"No later pass"):"";
+const attRows=(r,id)=>[...flat(r).map(({t,a,k})=>[id,r.sn,r.model,r.date,t.n,String(k+1),fmt(a.ts),a.res,a.res==="Failed"?(a.rec!=null?"Passed "+recTxt(a)+" later":"No later pass"):""]),...r.tests.filter(t=>!t.attempts.length).map(t=>[id,r.sn,r.model,r.date,t.n,"","","MISSING",t.why])];
 const printRep=r=>{$("pa").innerHTML=repHtml(r);window.print();};
 
 /* ---------- Excel ---------- */
@@ -174,24 +179,43 @@ const lib=()=>{if(typeof ExcelJS==="undefined")throw new Error("Excel library di
 const G="FFDCF5E5",R="FFFDE4E1",fill=(c,a)=>{c.fill={type:"pattern",pattern:"solid",fgColor:{argb:a}};};
 const hdr=row=>{row.font={bold:true,color:{argb:"FFFFFFFF"}};row.eachCell(c=>fill(c,"FF2457C5"));};
 const colour=(c,good)=>{fill(c,good?G:R);c.font={bold:true,color:{argb:good?"FF0A7A3D":"FFB42318"}};};
+const DAYS=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"],GAP=30*60000;
+const PAL=[["FF2457C5","FFD3E0F7","FFEEF3FC"],["FF6B4FB3","FFE3D9F3","FFF6F2FB"],["FF52606D","FFDCDEE3","FFF4F5F7"],["FF1F7A99","FFC9E6F1","FFEEF8FB"]];
+const oRes=m=>/FAILED/i.test(m)?"Failed":/\b(PASSED|successful|OK)\b/i.test(m)?"Passed":"";
+function otherSheet(wb,other){
+ const ws=wb.addWorksheet("Other dates");ws.properties.outlineProperties={summaryBelow:false};
+ ws.addRow(["Entries from dates other than the session date, day by day, oldest first. Entries more than 30 minutes apart are separate groups. Not part of the main result."]).font={italic:true};
+ hdr(ws.addRow(["Time","Type","Entry","Result"]));ws.views=[{state:"frozen",ySplit:2}];
+ const days=[];
+ [...other].reverse().sort((x,y)=>x.ts<y.ts?-1:x.ts>y.ts?1:0).forEach(o=>{
+  const d=o.ts.slice(0,10);let D=days[days.length-1];if(!D||D.d!==d)days.push(D={d,n:0,g:[]});
+  let g=D.g[D.g.length-1];if(!g||tsm(o.ts)-tsm(g[g.length-1].ts)>GAP)D.g.push(g=[]);g.push(o);D.n++;
+ });
+ const nf=a=>a.filter(o=>oRes(o.msg)==="Failed").length,fx=n=>n?` · ${n} failed`:"";
+ const band=(txt,lvl,col,font)=>{const w=ws.addRow([txt,"","",""]);for(let c=1;c<=4;c++)fill(w.getCell(c),col);ws.mergeCells(w.number,1,w.number,4);w.getCell(1).font=font;w.outlineLevel=lvl;};
+ days.forEach((D,di)=>{
+  const P=PAL[di%PAL.length],all=[].concat(...D.g);
+  band(`${DAYS[new Date(D.d+"T00:00:00Z").getUTCDay()]} ${dmy(D.d)} · ${D.n} ${D.n===1?"entry":"entries"}${fx(nf(all))}`,0,P[0],{bold:true,size:12,color:{argb:"FFFFFFFF"}});
+  D.g.forEach(g=>{
+   band(`${g[0].ts.slice(11)} – ${g[g.length-1].ts.slice(11)} · ${g.length} ${g.length===1?"entry":"entries"}${fx(nf(g))}`,1,P[1],{bold:true});
+   g.forEach(o=>{const res=oRes(o.msg),w=ws.addRow([o.ts.slice(11),o.cat,o.msg,res]);w.outlineLevel=2;for(let c=1;c<=4;c++)fill(w.getCell(c),P[2]);if(res)colour(w.getCell(4),res==="Passed");});
+  });
+  ws.addRow([]);
+ });
+ [12,14,80,10].forEach((w,i)=>ws.getColumn(i+1).width=w);
+}
 async function buildXlsx(r){
  lib();const wb=new ExcelJS.Workbook();
  const s1=wb.addWorksheet("Summary");
  [["Serial number",r.sn],["Model",r.model],["Session date",dmy(r.date)],["Export timestamp",r.exp||""],["Maintenance engineer",r.engineer||""],["Result",r.pass?"Passed":"Failed"],["Tests OK",`${r.okc}/${r.total}`]].forEach(x=>{const w=s1.addRow(x);w.getCell(1).font={bold:true};});
- colour(s1.getCell("B6"),r.pass);s1.addRow([]);hdr(s1.addRow(["Test","Result","Reason / note"]));
- r.tests.forEach(t=>{const w=s1.addRow([t.n,t.st,t.why]);colour(w.getCell(2),t.st==="PASSED");});
- [44,16,95].forEach((w,i)=>s1.getColumn(i+1).width=w);
- const s2=wb.addWorksheet("Attempts");hdr(s2.addRow(["Test","Attempt","Date and time","Result","Time to next pass"]));
- r.tests.forEach(t=>{
-  if(!t.attempts.length){colour(s2.addRow([t.n,"","","MISSING",t.why]).getCell(4),false);return;}
-  t.attempts.forEach((a,k)=>colour(s2.addRow([t.n,k+1,fmt(a.ts),a.res.toUpperCase(),a.res==="Failed"?(a.rec!=null?recTxt(a):"No later pass"):""]).getCell(4),a.res==="Passed"));
- });
- [44,9,22,12,60].forEach((w,i)=>s2.getColumn(i+1).width=w);
- if(r.other&&r.other.length){
-  const s3=wb.addWorksheet("Other dates");s3.addRow(["Entries from dates other than the session date. Not part of the main result."]).font={italic:true};
-  hdr(s3.addRow(["Date and time","Type","Entry"]));r.other.forEach(o=>s3.addRow([fmt(o.ts),o.cat,o.msg]));
-  [22,14,80].forEach((w,i)=>s3.getColumn(i+1).width=w);
- }
+ colour(s1.getCell("B6"),r.pass);s1.addRow([]);hdr(s1.addRow(["Test","Result","Date and time","Reason / note"]));
+ byTime(r).forEach(t=>{const a=lastA(t),w=s1.addRow([t.n,t.st,a?fmt(a.ts):"",t.why]);colour(w.getCell(2),t.st==="PASSED");});
+ [44,16,22,95].forEach((w,i)=>s1.getColumn(i+1).width=w);
+ const s2=wb.addWorksheet("Attempts");hdr(s2.addRow(["Date and time","Test","Attempt","Result","Time to next pass"]));
+ flat(r).forEach(({t,a,k})=>colour(s2.addRow([fmt(a.ts),t.n,k+1,a.res.toUpperCase(),attNote(a)]).getCell(4),a.res==="Passed"));
+ r.tests.filter(t=>!t.attempts.length).forEach(t=>colour(s2.addRow(["",t.n,"","MISSING",t.why]).getCell(4),false));
+ [22,44,9,12,60].forEach((w,i)=>s2.getColumn(i+1).width=w);
+ if(r.other&&r.other.length)otherSheet(wb,r.other);
  return wb.xlsx.writeBuffer();
 }
 async function buildList(){
@@ -228,7 +252,7 @@ function render(){
  $("clr").onclick=()=>{if(!confirmClear){confirmClear=true;render();setTimeout(()=>{confirmClear=false;if(list.length)render();},4000);return;}confirmClear=false;list=[];save();render();};
  let d="";
  list.forEach((r,i)=>{
-  const bad=r.tests.filter(t=>t.st!=="PASSED"),notes=r.tests.filter(t=>t.st==="PASSED"&&t.why);
+  const bad=byTime(r).filter(t=>t.st!=="PASSED"),notes=byTime(r).filter(t=>t.st==="PASSED"&&t.why);
   d+=`<div class="card"><b>S/N ${esc(r.sn)}</b> <span class="mut">${esc(r.model)} · ${esc(dmy(r.date))} · Engineer: ${esc(r.engineer||"—")}</span> <span class="pill ${r.pass?"p":"f"}">${r.okc}/${r.total} OK</span>`;
   if(r.noHdr)d+=`<p class="mut"><span class="pill w">Note</span> No header date in this log, so the newest entry’s date was used.</p>`;
   if(bad.length)d+="<ul>"+bad.map(t=>`<li><span class="pill f">${t.st}</span> ${esc(t.n)}: ${esc(t.why)}</li>`).join("")+"</ul>";
